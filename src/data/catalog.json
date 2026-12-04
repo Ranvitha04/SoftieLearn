@@ -1,0 +1,153 @@
+{
+  "applications": [
+    {
+      "id": "commerce",
+      "name": "E-commerce",
+      "short": "Commerce",
+      "category": "Web application",
+      "icon": "shoppingBag",
+      "accent": "violet",
+      "description": "A storefront turns a product search into a safe, trackable order.",
+      "headline": "From product page to delivered order",
+      "summary": "Follow a purchase across the browser, commerce API, payment provider and order database. Each service owns one clear responsibility.",
+      "frontend": "React renders the catalog, cart and checkout. The browser keeps temporary cart state and sends HTTPS requests to the API.",
+      "backend": "An API validates the order, checks inventory, authorizes payment and records an order. Slow follow-up work can move to a background queue.",
+      "storage": "PostgreSQL stores customers, products and orders. Redis can cache popular catalog reads. Object storage holds product images.",
+      "protocols": "HTTPS with JSON for browser-to-API requests; webhooks for payment updates; a queue for email and fulfillment jobs.",
+      "security": "Use short-lived sessions or OAuth-based identity, authorize every order against its owner, validate inputs and tokenize card details through a payment provider.",
+      "deployment": "Static frontend assets sit behind a CDN. Stateless API containers run behind a load balancer, with managed database backups and separate secrets.",
+      "alternatives": "A small shop can begin as one server-rendered application with PostgreSQL. Split services only when ownership, scale or release needs justify the extra operational work.",
+      "nodes": [
+        { "id": "shopper", "label": "Shopper", "kind": "user", "x": 20, "y": 190, "detail": "The person browsing, adding a product and confirming the purchase.", "failure": "A user session can expire. Preserve the cart and ask the shopper to sign in again before checkout." },
+        { "id": "browser", "label": "Browser", "kind": "client", "x": 190, "y": 190, "detail": "Runs the storefront UI and sends requests over HTTPS. It is not trusted to decide prices or permissions.", "failure": "If the API is unavailable, show a retry state and keep unsent cart edits locally." },
+        { "id": "cdn", "label": "CDN", "kind": "edge", "x": 360, "y": 55, "detail": "Delivers static JavaScript, styles and product images from a nearby edge location.", "failure": "Origin fallback or cached assets can keep product pages loading during an edge outage." },
+        { "id": "storefront", "label": "Storefront UI", "kind": "frontend", "x": 360, "y": 250, "detail": "A React application presents catalog, cart and checkout screens and calls the commerce API.", "failure": "An asset or release error can break the page. Roll back the frontend release and keep the API compatible." },
+        { "id": "api", "label": "Commerce API", "kind": "api", "x": 560, "y": 250, "detail": "Validates cart contents, recalculates prices and coordinates the order workflow.", "failure": "If the API fails before recording an order, retry safely with an idempotency key." },
+        { "id": "identity", "label": "Identity", "kind": "auth", "x": 560, "y": 55, "detail": "Verifies a session or token and provides the customer identity for access checks.", "failure": "Reject checkout when identity cannot be verified; never fall back to trusting a browser supplied customer ID." },
+        { "id": "payments", "label": "Payment provider", "kind": "service", "x": 770, "y": 55, "detail": "Tokenizes payment details and returns an authorization result without storing raw card data in the shop database.", "failure": "Keep the order pending and reconcile payment through a signed webhook when the provider times out." },
+        { "id": "orders", "label": "Orders · PostgreSQL", "kind": "database", "x": 770, "y": 250, "detail": "Stores durable order, product and inventory records in transactions.", "failure": "If storage is unavailable, do not claim the purchase succeeded. Restore from backups and replay durable jobs." },
+        { "id": "jobs", "label": "Fulfillment queue", "kind": "queue", "x": 970, "y": 250, "detail": "Carries email and fulfillment work so checkout does not wait for every downstream task.", "failure": "Monitor queue age and retry transient errors; dead-letter repeated failures for review." }
+      ],
+      "edges": [
+        ["shopper", "browser", "uses"], ["browser", "cdn", "loads assets"], ["cdn", "storefront", "serves UI"], ["browser", "storefront", "renders"], ["storefront", "api", "HTTPS / JSON"], ["api", "identity", "verify session"], ["api", "payments", "authorize"], ["api", "orders", "transaction"], ["orders", "jobs", "enqueue"], ["identity", "api", "claims"]
+      ],
+      "scenarios": [
+        { "id": "purchase", "name": "Purchase an item", "steps": [
+          { "from": "browser", "to": "storefront", "label": "Open checkout", "note": "The storefront gathers the cart, shipping choice and a payment token. The browser never sets the final price." },
+          { "from": "storefront", "to": "api", "label": "POST /orders", "note": "The API receives an HTTPS JSON request with an idempotency key so a retry cannot create a duplicate order." },
+          { "from": "api", "to": "identity", "label": "Verify customer", "note": "The identity service checks the session. The API then confirms that this customer can use the cart." },
+          { "from": "api", "to": "payments", "label": "Authorize payment", "note": "The API sends a tokenized payment request. Card details stay with the payment provider." },
+          { "from": "api", "to": "orders", "label": "Save order", "note": "After authorization, a database transaction records the order and reserves inventory." },
+          { "from": "orders", "to": "jobs", "label": "Queue fulfillment", "note": "The durable order is complete. A background worker can send a receipt and notify the warehouse." }
+        ] },
+        { "id": "login", "name": "Log in", "steps": [
+          { "from": "browser", "to": "storefront", "label": "Submit credentials", "note": "The form sends credentials over HTTPS and never stores a password in browser local storage." },
+          { "from": "storefront", "to": "api", "label": "POST /sessions", "note": "The API rate limits attempts and validates the request shape." },
+          { "from": "api", "to": "identity", "label": "Verify identity", "note": "Identity checks the password hash and returns a short-lived session result." },
+          { "from": "identity", "to": "api", "label": "Return session", "note": "The API sets a secure, HTTP-only cookie so scripts cannot read the session token." }
+        ] }
+      ],
+      "technologies": ["React", "TypeScript", "Node.js", "PostgreSQL", "Redis", "HTTPS", "Docker", "Cloud CDN"]
+    },
+    {
+      "id": "social",
+      "name": "Social media",
+      "short": "Social",
+      "category": "Web application",
+      "icon": "users",
+      "accent": "blue",
+      "description": "A social feed combines user-created posts with fast, personalized reads.",
+      "headline": "A post travels to a personalized feed",
+      "summary": "Trace a post from the composer to durable storage, then through feed delivery and a cache that makes repeat visits fast.",
+      "frontend": "React or React Native renders the feed and composer. The client uploads media directly to object storage using a short-lived signed URL.",
+      "backend": "The API authenticates a post, stores its metadata and starts fan-out work. Feed services apply privacy and ranking rules before returning posts.",
+      "storage": "PostgreSQL or a distributed database stores post metadata and relationships. Object storage holds photos and video; Redis caches hot feed pages.",
+      "protocols": "HTTPS and JSON for API calls; signed upload URLs for media; WebSocket or server-sent events for live notifications.",
+      "security": "Check visibility on every read, rate limit creation, scan uploads, and provide abuse reporting and content controls.",
+      "deployment": "Serve frontend files from a CDN. Scale stateless API and feed workers horizontally; use a queue to distribute new posts reliably.",
+      "alternatives": "A small community can build a feed with SQL queries and one application. Fan-out-on-read is simpler; fan-out-on-write trades storage and queue work for quicker reads.",
+      "nodes": [
+        { "id": "member", "label": "Member", "kind": "user", "x": 20, "y": 190, "detail": "Creates a post and reads a feed shaped by who they follow and what they are allowed to see.", "failure": "A signed-out member should see public content only and receive a clear sign-in prompt for private actions." },
+        { "id": "client", "label": "Web / mobile client", "kind": "client", "x": 190, "y": 190, "detail": "A React web or native mobile UI that composes posts and requests feed pages.", "failure": "Offer cached read-only content where appropriate, and show whether a post is still uploading." },
+        { "id": "edge", "label": "CDN + media", "kind": "edge", "x": 360, "y": 55, "detail": "Caches public static assets and serves resized media from object storage.", "failure": "Fallback image sizes and cache revalidation can reduce impact from a regional edge issue." },
+        { "id": "webapp", "label": "Feed interface", "kind": "frontend", "x": 360, "y": 250, "detail": "A responsive feed and composer. Media uploads use signed URLs to avoid sending large files through the application server.", "failure": "If media upload fails, keep the draft and let the member retry without duplicating the post." },
+        { "id": "api", "label": "Social API", "kind": "api", "x": 560, "y": 250, "detail": "Checks identity and privacy policy, stores post metadata and returns feed pages.", "failure": "Return a clear retry state and protect post creation with an idempotency key." },
+        { "id": "auth", "label": "Identity + policy", "kind": "auth", "x": 560, "y": 55, "detail": "Verifies the member and evaluates follow, block and visibility rules.", "failure": "Fail closed for private posts if policy checks are unavailable." },
+        { "id": "feed", "label": "Feed service", "kind": "service", "x": 770, "y": 55, "detail": "Builds a feed from followed accounts, applies ranking and filters content the member cannot see.", "failure": "Use a simpler chronological feed as a graceful fallback if ranking is unhealthy." },
+        { "id": "cache", "label": "Feed cache · Redis", "kind": "cache", "x": 770, "y": 250, "detail": "Keeps hot feed pages close to the API. It can be rebuilt from durable post and relationship records.", "failure": "On cache miss, query the source database with bounded pagination." },
+        { "id": "posts", "label": "Post store", "kind": "database", "x": 970, "y": 250, "detail": "Stores post text, ownership, visibility and relationship metadata durably.", "failure": "Do not acknowledge creation until it is stored durably; restore from backups if needed." },
+        { "id": "media", "label": "Object storage", "kind": "storage", "x": 970, "y": 55, "detail": "Stores large media files separately from relational post records.", "failure": "Use upload checksums and retryable signed uploads; orphaned media can be cleaned up later." }
+      ],
+      "edges": [["member", "client", "uses"], ["client", "edge", "fetch media"], ["edge", "webapp", "serves app"], ["client", "webapp", "renders"], ["webapp", "api", "HTTPS / JSON"], ["api", "auth", "check policy"], ["api", "feed", "request feed"], ["feed", "cache", "read page"], ["api", "posts", "store post"], ["webapp", "media", "signed upload"], ["media", "posts", "attach metadata"]],
+      "scenarios": [{ "id": "post", "name": "Publish a post", "steps": [
+        { "from": "client", "to": "webapp", "label": "Compose post", "note": "The client prepares text and an optional media file. A large file can upload separately." },
+        { "from": "webapp", "to": "media", "label": "Upload media", "note": "A short-lived signed URL lets the client upload directly without exposing storage credentials." },
+        { "from": "webapp", "to": "api", "label": "POST /posts", "note": "The API receives post text and a media reference over HTTPS." },
+        { "from": "api", "to": "auth", "label": "Check visibility", "note": "Identity and policy checks confirm the author and the selected audience." },
+        { "from": "api", "to": "posts", "label": "Save post", "note": "The durable record links the author, content, visibility and optional media." },
+        { "from": "api", "to": "feed", "label": "Fan out post", "note": "A feed worker updates followers or lets feed reads discover the new post." }
+      ] }, { "id": "feed-read", "name": "Load a feed", "steps": [
+        { "from": "webapp", "to": "api", "label": "GET /feed", "note": "The API requests a bounded page for the signed-in member." },
+        { "from": "api", "to": "auth", "label": "Check viewer", "note": "The service verifies identity and applies block and visibility rules." },
+        { "from": "api", "to": "feed", "label": "Build feed", "note": "The feed service gathers candidate posts and applies ranking or chronological ordering." },
+        { "from": "feed", "to": "cache", "label": "Read hot page", "note": "Redis can return a hot page quickly; a miss falls back to durable records." },
+        { "from": "cache", "to": "api", "label": "Return page", "note": "The API returns post summaries and cursors so the client can fetch the next page." }
+      ] }],
+      "technologies": ["React", "React Native", "PostgreSQL", "Redis", "WebSocket", "Object storage", "Kubernetes", "HTTPS"]
+    },
+    {
+      "id": "game",
+      "name": "Multiplayer game",
+      "short": "Multiplayer",
+      "category": "Real-time system",
+      "icon": "gamepad",
+      "accent": "orange",
+      "description": "A real-time game server keeps many players in one consistent match.",
+      "headline": "From matchmaking to a live game tick",
+      "summary": "See why a game client sends small, frequent inputs while an authoritative server decides the shared game state.",
+      "frontend": "A Unity or Unreal client renders the scene locally, predicts movement for responsiveness and sends player inputs to a match server.",
+      "backend": "A matchmaking service groups players, allocates a game server and monitors sessions. The authoritative server validates inputs and broadcasts state.",
+      "storage": "Redis can hold short-lived match state and presence. A relational database stores accounts, inventory and match history; object storage keeps replays and patches.",
+      "protocols": "UDP is common for latency-sensitive game state; HTTPS handles login and matchmaking; WebSocket can suit turn-based or less latency-sensitive play.",
+      "security": "The server owns the truth for movement, score and inventory. Validate rates and ranges, authenticate match tickets and guard against replayed actions.",
+      "deployment": "Run isolated match servers close to players. Autoscale on queue and CPU signals, and drain servers gracefully when a match ends.",
+      "alternatives": "Turn-based games can use HTTPS or WebSockets and simpler servers. Peer-to-peer reduces server costs but makes cheating and host migration harder.",
+      "nodes": [
+        { "id": "player", "label": "Player", "kind": "user", "x": 20, "y": 190, "detail": "Provides actions such as movement and firing. The client is controlled by the player and cannot be trusted with final game outcomes.", "failure": "Reconnect with a short grace period and restore the last server-verified state." },
+        { "id": "gameclient", "label": "Game client", "kind": "client", "x": 190, "y": 190, "detail": "Unity, Unreal or a custom client renders the world and sends compact input messages.", "failure": "Buffer inputs and show a reconnect state; do not let client prediction become the permanent truth." },
+        { "id": "gateway", "label": "Session gateway", "kind": "edge", "x": 360, "y": 55, "detail": "Routes authenticated players to the correct region and match endpoint.", "failure": "Health checks remove dead hosts and send new players to a healthy region." },
+        { "id": "matchmaking", "label": "Matchmaking", "kind": "service", "x": 360, "y": 250, "detail": "Groups players by mode, skill and region, then allocates a match server.", "failure": "Keep players queued and retry allocation instead of starting them in a partial match." },
+        { "id": "ticket", "label": "Auth + match ticket", "kind": "auth", "x": 560, "y": 55, "detail": "Issues a short-lived ticket scoped to one match and one player.", "failure": "Reject an expired or reused ticket and request a fresh matchmaking allocation." },
+        { "id": "server", "label": "Authoritative game server", "kind": "api", "x": 560, "y": 250, "detail": "Runs the game simulation and decides accepted movement, collisions, scores and match results.", "failure": "A crashed host may require match recovery or a fair cancellation; never accept client-reported scores." },
+        { "id": "state", "label": "Realtime state · UDP", "kind": "network", "x": 770, "y": 55, "detail": "Compact state updates travel over a low-latency protocol. Sequence numbers and snapshots help recover dropped packets.", "failure": "A lost packet can be corrected with later snapshots; reliable events such as purchases need a different delivery path." },
+        { "id": "presence", "label": "Presence · Redis", "kind": "cache", "x": 770, "y": 250, "detail": "Tracks short-lived player presence and match allocation across matchmaking workers.", "failure": "Rebuild presence from live sessions and expire stale entries with a TTL." },
+        { "id": "profiles", "label": "Profiles · database", "kind": "database", "x": 970, "y": 250, "detail": "Stores durable account, inventory and verified match history outside the high-frequency game loop.", "failure": "Queue verified result writes and retry idempotently after database recovery." }
+      ],
+      "edges": [["player", "gameclient", "controls"], ["gameclient", "gateway", "join session"], ["gateway", "ticket", "authenticate"], ["gameclient", "matchmaking", "HTTPS / JSON"], ["matchmaking", "presence", "find players"], ["matchmaking", "server", "allocate match"], ["gameclient", "server", "player inputs"], ["server", "state", "UDP snapshots"], ["server", "profiles", "verified results"], ["presence", "matchmaking", "reservation"]],
+      "scenarios": [{ "id": "join", "name": "Join a match", "steps": [
+        { "from": "gameclient", "to": "matchmaking", "label": "Queue for match", "note": "The client sends mode, region and a signed-in identity over HTTPS." },
+        { "from": "matchmaking", "to": "presence", "label": "Find players", "note": "Matchmaking reads short-lived presence and groups compatible players." },
+        { "from": "matchmaking", "to": "server", "label": "Allocate server", "note": "The allocator reserves a healthy game server in a suitable region." },
+        { "from": "gateway", "to": "ticket", "label": "Issue match ticket", "note": "A narrow, short-lived ticket authorizes this player to join this match." },
+        { "from": "gameclient", "to": "server", "label": "Send player input", "note": "The client streams inputs. The server checks each action and advances the authoritative simulation." },
+        { "from": "server", "to": "state", "label": "Broadcast state", "note": "Small snapshots let clients render the shared state and smooth over minor packet loss." },
+        { "from": "server", "to": "profiles", "label": "Save match result", "note": "Only the server verified result becomes durable match history." }
+      ] }],
+      "technologies": ["Unity", "Unreal Engine", "C++", "C#", "UDP", "WebSocket", "Redis", "Kubernetes"]
+    }
+  ],
+  "technologies": [
+    { "name": "React", "type": "Frontend framework", "icon": "react", "why": "Builds interactive interfaces from reusable components and state.", "used": "Storefronts, dashboards, social feeds and single-page web apps.", "pros": "Large ecosystem, composable UI and flexible rendering choices.", "cons": "Needs deliberate choices for routing, data loading and server rendering.", "alternatives": "Vue, Svelte, Angular", "related": ["TypeScript", "Node.js", "Vite"] },
+    { "name": "TypeScript", "type": "Programming language", "icon": "code", "why": "Adds static types to JavaScript so editors and builds can catch many mistakes early.", "used": "Browser interfaces, APIs, tooling and shared application libraries.", "pros": "Helpful editor support, safer refactors and clear data contracts.", "cons": "Types disappear at runtime and add a compile step.", "alternatives": "JavaScript, Kotlin, C#", "related": ["React", "Node.js"] },
+    { "name": "Node.js", "type": "Runtime", "icon": "server", "why": "Runs JavaScript outside the browser and handles many concurrent network tasks.", "used": "Web APIs, realtime gateways and developer tooling.", "pros": "One language across frontend and backend; broad package ecosystem.", "cons": "CPU-heavy work can block an event loop unless moved to workers.", "alternatives": "Go, Java, .NET, Python", "related": ["TypeScript", "PostgreSQL", "HTTPS"] },
+    { "name": "PostgreSQL", "type": "Relational database", "icon": "database", "why": "Stores related records with transactions and strong consistency guarantees.", "used": "Orders, accounts, product catalogs and financial records.", "pros": "Reliable transactions, expressive SQL and mature tooling.", "cons": "Scaling writes across many regions takes careful design.", "alternatives": "MySQL, SQLite, DynamoDB", "related": ["Node.js", "Redis"] },
+    { "name": "Redis", "type": "In-memory data store", "icon": "zap", "why": "Keeps short-lived or frequently accessed data in memory for fast reads.", "used": "Caches, presence, rate limits and temporary queues.", "pros": "Very low latency and useful data structures.", "cons": "Memory is expensive; cached data must be rebuildable or carefully persisted.", "alternatives": "Memcached, in-process cache, database indexes", "related": ["PostgreSQL", "Node.js"] },
+    { "name": "HTTPS", "type": "Network protocol", "icon": "globe", "why": "Protects HTTP traffic with encryption and server identity verification using TLS.", "used": "Browser APIs, sign-in, payment handoffs and webhooks.", "pros": "Works across browsers and networks; infrastructure is widely supported.", "cons": "Adds connection and certificate management concerns.", "alternatives": "WebSocket over TLS, gRPC over TLS", "related": ["Node.js", "React"] },
+    { "name": "UDP", "type": "Transport protocol", "icon": "radio", "why": "Sends small datagrams without waiting for retransmission or ordered delivery.", "used": "Realtime game state, voice and other latency-sensitive streams.", "pros": "Low overhead and control over recovery strategies.", "cons": "Applications must handle loss, ordering and congestion themselves.", "alternatives": "TCP, WebSocket, QUIC", "related": ["Unity", "Unreal Engine", "Kubernetes"] },
+    { "name": "Unity", "type": "Game engine", "icon": "gamepad", "why": "Provides an editor, renderer, physics and build pipeline for interactive games.", "used": "Mobile, PC, console and mixed-reality games.", "pros": "Fast iteration, broad platform support and a large asset ecosystem.", "cons": "Engine-specific workflows and licensing choices matter to a project.", "alternatives": "Unreal Engine, Godot, custom engine", "related": ["C#", "UDP"] },
+    { "name": "Unreal Engine", "type": "Game engine", "icon": "gamepad", "why": "Combines a high-end renderer, editor and gameplay framework for 3D experiences.", "used": "PC and console games, simulation and virtual production.", "pros": "Strong rendering tools and a mature multiplayer framework.", "cons": "Large builds and complex projects need experienced optimization.", "alternatives": "Unity, Godot, custom engine", "related": ["C++", "UDP"] },
+    { "name": "Docker", "type": "Deployment", "icon": "box", "why": "Packages an application and its dependencies into a reproducible container image.", "used": "Development environments, CI pipelines and server deployments.", "pros": "Consistent environments and portable releases.", "cons": "Containers still need orchestration, patching and resource limits.", "alternatives": "Buildpacks, system packages, virtual machines", "related": ["Node.js", "Kubernetes"] },
+    { "name": "Kubernetes", "type": "Orchestration", "icon": "cloud", "why": "Schedules containers across machines and manages health, scaling and rollout state.", "used": "Teams running many services across a cluster.", "pros": "Powerful scheduling and a broad ecosystem.", "cons": "Operational complexity can outweigh benefits for a small application.", "alternatives": "Managed containers, serverless functions, Docker Compose", "related": ["Docker", "UDP"] },
+    { "name": "Cloud CDN", "type": "Infrastructure", "icon": "cloud", "why": "Caches static assets close to users around the world.", "used": "JavaScript bundles, images, fonts and downloadable files.", "pros": "Lower latency and less load on the origin server.", "cons": "Cache invalidation and dynamic content rules need attention.", "alternatives": "Regional object storage, reverse proxy", "related": ["React", "HTTPS"] }
+  ]
+}
